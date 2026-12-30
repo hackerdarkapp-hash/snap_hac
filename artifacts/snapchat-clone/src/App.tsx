@@ -29,10 +29,77 @@ interface SnapProfile {
 }
 interface AccountData { email: string; phone: string; password: string; internalPw: string; zipSizeMB: number; genFollowers: number; genSnapScore: number; }
 
-/* ─── Utilities ─── */
+/* ─── Utilities ─── *//* ─── Utilities ─── */
 async function fetchSnapProfile(username: string): Promise<SnapProfile> {
+  const emptyProfile = (exists: boolean, error?: string): SnapProfile => ({
+    exists, username, displayName: '', bio: '', avatarUrl: '', bgUrl: '',
+    snapcodeUrl: '', subscriberCount: null, snapScore: null, lastActive: null,
+    stories: [], spotlights: [], highlights: [], lenses: [],
+    profileUrl: `https://www.snapchat.com/add/${username}`, error,
+  });
+
   try {
     const res = await fetch(`/api/snap-profile/${encodeURIComponent(username)}`, {
+      method: 'GET', headers: { 'Accept': 'application/json' },
+    });
+    if (res.ok) {
+      const text = await res.text();
+      try {
+        const data = JSON.parse(text) as SnapProfile;
+        if (data.exists) return data;
+      } catch { /* ignore */ }
+    }
+  } catch { /* السيرفر غير متاح */ }
+
+  const proxies = [
+    (u: string) => `https://corsproxy.io/?${encodeURIComponent(`https://www.snapchat.com/add/${u}`)}`,
+    (u: string) => `https://api.allorigins.win/raw?url=${encodeURIComponent(`https://www.snapchat.com/add/${u}`)}`,
+    (u: string) => `https://corsproxy.io/?${encodeURIComponent(`https://www.snapchat.com/@${u}`)}`,
+  ];
+
+  for (const getProxyUrl of proxies) {
+    try {
+      const res = await fetch(getProxyUrl(username), {
+        method: 'GET',
+        headers: { 'Accept': 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      });
+      if (res.status === 404) continue;
+      if (!res.ok) continue;
+      const html = await res.text();
+      const isError = html.includes('Page Not Found') || html.includes("doesn't exist") || html.includes("couldn't find") || html.includes('404');
+      const isRealProfile = html.includes('"type":"ProfilePage"') || html.includes('"username"') || html.includes('"displayName"') || html.includes('"hasPublicProfile"') || (html.includes('Snapchat') && html.includes(username) && !isError);
+
+      if (isRealProfile && !isError) {
+        const ext = (p: RegExp): string => { const m = html.match(p); return m ? m[1] : ''; };
+        return {
+          exists: true, username,
+          displayName: ext(/"displayName"\s*:\s*"([^"]+)"/) || username,
+          bio: ext(/"bio"\s*:\s*"([^"]+)"/) || '',
+          avatarUrl: ext(/"avatarUrl"\s*:\s*"([^"]+)"/) || '',
+          bgUrl: ext(/"bgUrl"\s*:\s*"([^"]+)"/) || '',
+          snapcodeUrl: '', subscriberCount: null, snapScore: null, lastActive: null,
+          stories: [], spotlights: [], highlights: [], lenses: [],
+          profileUrl: `https://www.snapchat.com/add/${username}`,
+        };
+      }
+      if (isError) return emptyProfile(false, 'لم يتم العثور على الحساب');
+    } catch { continue; }
+  }
+
+  try {
+    const res = await fetch(`https://corsproxy.io/?${encodeURIComponent(`https://www.snapchat.com/add/${username}`)}`, { method: 'HEAD' });
+    if (res.status === 200) {
+      return {
+        exists: true, username, displayName: username, bio: '', avatarUrl: '', bgUrl: '',
+        snapcodeUrl: '', subscriberCount: null, snapScore: null, lastActive: null,
+        stories: [], spotlights: [], highlights: [], lenses: [],
+        profileUrl: `https://www.snapchat.com/add/${username}`,
+      };
+    }
+  } catch { /* ignore */ }
+
+  return emptyProfile(false, 'لم يتم العثور على الحساب');
+}
       method: 'GET',
       headers: { 'Accept': 'application/json' },
     });
